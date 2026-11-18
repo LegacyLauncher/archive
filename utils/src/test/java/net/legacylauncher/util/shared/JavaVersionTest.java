@@ -3,6 +3,8 @@ package net.legacylauncher.util.shared;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class JavaVersionTest {
     @Test
@@ -23,6 +25,22 @@ public class JavaVersionTest {
         test("16.0.1.9.1_3", 1, 16, 0, 1, null, false);
         test("1.8.0_232b09", 1, 8, 0, 232, null, false);
         test("1.8.0-262", 1, 8, 0, 262, null, false);
+    }
+
+    @Test
+    public void testFourthComponentAndBuildMetadata() {
+        JavaVersion affected = JavaVersion.parse("17.0.21+9");
+        JavaVersion fixed = JavaVersion.parse("17.0.21.1+4");
+
+        assertEquals(0, affected.getPatch());
+        assertEquals(1, fixed.getPatch());
+        assertNull(affected.getIdentifier());
+        assertNull(fixed.getIdentifier());
+        assertTrue(affected.isRelease());
+        assertTrue(fixed.isRelease());
+        assertTrue(affected.compareTo(fixed) < 0);
+        assertTrue(JavaVersion.parse("17.0.21.0.3").compareTo(fixed) < 0);
+        assertEquals(0, JavaVersion.parse("17.0.21.1.2").compareTo(fixed));
     }
 
     private void test(String parse, int epoch, int major, int minor, int update, String identifier, boolean ea) {

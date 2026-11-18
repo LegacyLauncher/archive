@@ -28,7 +28,7 @@ public final class Static {
                 combine(
                         Collections.singletonList("https://libraries.minecraft.net/"),
                         EXTRA_REPO.stream()
-                                .map(prefix -> prefix + "repo/libraries/")
+                                .map(prefix -> prefix + "libraries/")
                                 .collect(Collectors.toList())
                 )
         );

@@ -6,6 +6,8 @@ import net.legacylauncher.util.async.AsyncThread;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -20,13 +22,16 @@ public abstract class ElyAuthFlow<L extends ElyAuthFlowListener> implements Call
     // client_id=tlauncher&response_type=code&scope=account_info+minecraft_server_session&redirect_uri=http://localhost:80
     static final String OAUTH2_BASE = ElyAuth.ACCOUNT_BASE + "/oauth2/v1";
     static final String OAUTH2_AUTH_REQUEST = OAUTH2_BASE +
-            "?client_id=" + ElyAuth.CLIENT_ID + "&response_type=code&scope=account_info+minecraft_server_session&redirect_uri=%s&state=%d&prompt=select_account";
+            "?client_id=" + ElyAuth.CLIENT_ID + "&response_type=code&scope=account_info+minecraft_server_session+offline_access&redirect_uri=%s&state=%s&code_challenge=%s&code_challenge_method=S256&prompt=select_account";
+
+    private static final SecureRandom RANDOM = new SecureRandom();
 
 
     private final List<L> listenerList = new ArrayList<>(), listenerList_ = Collections.unmodifiableList(listenerList);
     private final Object sync = new Object();
 
     private PrimaryElyAuthFlowBrowser browser = new PrimaryElyAuthFlowDefaultBrowser();
+    private String codeVerifier;
     private boolean started;
 
     ElyAuthFlow() {
@@ -38,6 +43,7 @@ public abstract class ElyAuthFlow<L extends ElyAuthFlowListener> implements Call
 
         synchronized (sync) {
             started = true;
+            codeVerifier = generateRandomValue();
 
             for (L listener : listenerList) {
                 listener.strategyStarted(this);
@@ -67,12 +73,13 @@ public abstract class ElyAuthFlow<L extends ElyAuthFlowListener> implements Call
         return code;
     }
 
-    protected final void openBrowser(String redirect_uri, int state) throws InterruptedException {
+    protected final void openBrowser(String redirect_uri, String state) throws InterruptedException {
         checkCancelled();
 
         URL url;
         try {
-            url = new URL(String.format(java.util.Locale.ROOT, OAUTH2_AUTH_REQUEST, URLEncoder.encode(redirect_uri, StandardCharsets.UTF_8.name()), state));
+            url = new URL(String.format(java.util.Locale.ROOT, OAUTH2_AUTH_REQUEST,
+                    URLEncoder.encode(redirect_uri, StandardCharsets.UTF_8.name()), state, generateCodeChallenge(codeVerifier)));
         } catch (Exception e) {
             throw new Error(e);
         }
@@ -130,8 +137,27 @@ public abstract class ElyAuthFlow<L extends ElyAuthFlowListener> implements Call
         }
     }
 
-    protected final int generateState() {
-        return new SecureRandom().nextInt();
+    protected final String generateState() {
+        return generateRandomValue();
+    }
+
+    protected final String getCodeVerifier() {
+        return codeVerifier;
+    }
+
+    static String generateCodeChallenge(String verifier) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
+            return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+
+    private static String generateRandomValue() {
+        byte[] value = new byte[32];
+        RANDOM.nextBytes(value);
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(value);
     }
 
     protected final List<L> getListenerList() {

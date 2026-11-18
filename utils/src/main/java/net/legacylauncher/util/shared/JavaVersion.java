@@ -16,7 +16,7 @@ public final class JavaVersion implements Comparable<JavaVersion> {
     private static final Logger LOGGER = LoggerFactory.getLogger(JavaVersion.class);
 
     public static final JavaVersion UNKNOWN =
-            new JavaVersion("unknown", "unknown", 1, 8, 0, 0);
+            new JavaVersion("unknown", "unknown", 1, 8, 0, 0, 0);
 
     private static JavaVersion CURRENT;
 
@@ -36,12 +36,12 @@ public final class JavaVersion implements Comparable<JavaVersion> {
     }
 
     private final String version, identifier;
-    private final int epoch, major, minor, update;
+    private final int epoch, major, minor, update, patch;
     private final boolean ea;
 
     private final double d;
 
-    private JavaVersion(String version, String identifier, int epoch, int major, int minor, int update) {
+    private JavaVersion(String version, String identifier, int epoch, int major, int minor, int update, int patch) {
         if (StringUtils.isBlank(version)) {
             throw new IllegalArgumentException("version");
         }
@@ -80,6 +80,7 @@ public final class JavaVersion implements Comparable<JavaVersion> {
             this.minor = ifNotNegative(major, "minor (java 9+)");
             this.update = ifNotSmallerMinusOne(minor, "update (java 9+)");
         }
+        this.patch = ifNotNegative(patch, "patch");
         this.identifier = identifier;
         ea = version.contains("-ea");
         d = Double.parseDouble(this.epoch + "." + this.major);
@@ -103,6 +104,7 @@ public final class JavaVersion implements Comparable<JavaVersion> {
         result = 31 * result + major;
         result = 31 * result + minor;
         result = 31 * result + update;
+        result = 31 * result + patch;
         result = 31 * result + (ea ? 1 : 0);
         temp = Double.doubleToLongBits(d);
         result = 31 * result + (int) (temp ^ (temp >>> 32));
@@ -133,6 +135,11 @@ public final class JavaVersion implements Comparable<JavaVersion> {
         int updateCompare = Integer.compare(getUpdate(), o.getUpdate());
         if (updateCompare != 0) {
             return updateCompare;
+        }
+
+        int patchCompare = Integer.compare(getPatch(), o.getPatch());
+        if (patchCompare != 0) {
+            return patchCompare;
         }
 
         return Boolean.compare(isRelease(), o.isRelease());
@@ -166,6 +173,10 @@ public final class JavaVersion implements Comparable<JavaVersion> {
         return update;
     }
 
+    public int getPatch() {
+        return patch;
+    }
+
     public boolean isEarlyAccess() {
         return ea;
     }
@@ -183,16 +194,17 @@ public final class JavaVersion implements Comparable<JavaVersion> {
                 .append("major", getMajor())
                 .append("minor", getMinor())
                 .append("update", getUpdate())
+                .append("patch", getPatch())
                 .append("ea", isEarlyAccess())
                 .append("release", isRelease())
                 .build();
     }
 
     public static JavaVersion create(int epoch, int major, int minor, int update) {
-        return new JavaVersion(epoch + "." + major + "." + minor + (update > 0 ? "_" + update : ""), null, epoch, major, minor, update);
+        return new JavaVersion(epoch + "." + major + "." + minor + (update > 0 ? "_" + update : ""), null, epoch, major, minor, update, 0);
     }
 
-    private static final Pattern pattern = Pattern.compile("(?:([0-9]+)\\.)?([0-9]+)(?:\\.([0-9]+))?(?:\\.[0-9]+)*(?:_([0-9]+)(?:b[0-9]+)?)?(?:-(.+))?");
+    private static final Pattern pattern = Pattern.compile("(?:([0-9]+)\\.)?([0-9]+)(?:\\.([0-9]+))?(?:\\.([0-9]+))?(?:\\.[0-9]+)*(?:_([0-9]+)(?:b[0-9]+)?)?(?:-(.+))?(?:\\+(.+))?");
 
     public static JavaVersion parse(String version) {
         if (StringUtils.isBlank(version)) {
@@ -204,15 +216,16 @@ public final class JavaVersion implements Comparable<JavaVersion> {
             throw new IllegalArgumentException("could not parse java version");
         }
 
-        if (matcher.groupCount() != 5) {
+        if (matcher.groupCount() != 7) {
             throw new IllegalArgumentException("illegal group count: " + matcher.groupCount());
         }
 
-        return new JavaVersion(version, matcher.group(5),
+        return new JavaVersion(version, matcher.group(6),
                 parse(matcher.group(1), "epoch", true),
                 parse(matcher.group(2), "major"),
                 parse(matcher.group(3), "minor", true),
-                parse(matcher.group(4), "update", true)
+                parse(matcher.group(5), "update", true),
+                parse(matcher.group(4), "patch", true)
         );
     }
 

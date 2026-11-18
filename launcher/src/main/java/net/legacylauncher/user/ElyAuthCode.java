@@ -5,8 +5,6 @@ import com.google.gson.GsonBuilder;
 import lombok.extern.slf4j.Slf4j;
 import net.legacylauncher.util.StringUtil;
 import net.legacylauncher.util.U;
-import net.legacylauncher.util.git.MapTokenResolver;
-import net.legacylauncher.util.git.TokenReplacingReader;
 import net.legacylauncher.util.ua.LauncherUserAgent;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.builder.ToStringBuilder;
@@ -18,9 +16,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.HashMap;
 
 @Slf4j
 public final class ElyAuthCode {
@@ -28,22 +26,16 @@ public final class ElyAuthCode {
     static final String ACCOUNT_INFO = API_BASE + "/account/v1/info";
     static final String TOKEN_EXCHANGE = API_BASE + "/oauth2/v1/token";
 
-    static final String TOKEN_EXCHANGE_REQUEST = "grant_type=authorization_code&client_id=${client_id}&" +
-            "client_secret=${client_secret}&code=${code}&state=${state}&redirect_uri=${redirect_uri}";
-
-    final String code, redirect_uri;
-    final int state;
+    final String code, redirect_uri, codeVerifier;
 
     private final Gson gson;
 
-    ElyAuthCode(String code, String redirect_uri, int state) {
+    ElyAuthCode(String code, String redirect_uri, String codeVerifier) {
         this.code = StringUtil.requireNotBlank(code, "code");
         this.redirect_uri = StringUtil.requireNotBlank(redirect_uri, "redirect_uri");
-        this.state = state;
+        this.codeVerifier = StringUtil.requireNotBlank(codeVerifier, "codeVerifier");
 
         this.gson = new GsonBuilder()/*.registerTypeAdapter(ElyUser.class, new ElyUserJsonizer())*/.create();
-
-        log.info("Created with: code {}, redirect_uri {}, state {}", code, redirect_uri, state);
     }
 
     public ElyUser getUser() throws IOException, AuthException {
@@ -53,9 +45,7 @@ public final class ElyAuthCode {
 
     public String toString() {
         return new ToStringBuilder(this, ToStringStyle.SHORT_PREFIX_STYLE)
-                .append("code", code)
                 .append("redirect_uri", redirect_uri)
-                .append("state", state)
                 .build();
     }
 
@@ -82,7 +72,7 @@ public final class ElyAuthCode {
         } else {
             String[] jwtTokenParts = payload.access_token.split("\\.");
             if (jwtTokenParts.length != 3) {
-                throw new IllegalArgumentException("Cannot determine token lifetime. The token is " + payload.access_token);
+                throw new IllegalArgumentException("Cannot determine token lifetime");
             }
 
             byte[] decoded = Base64.getUrlDecoder().decode(jwtTokenParts[1].getBytes(StandardCharsets.UTF_8));
@@ -92,7 +82,6 @@ public final class ElyAuthCode {
             }
         }
 
-        log.debug("User: {}", gson.toJson(serialize));
         return serialize;
     }
 
@@ -136,25 +125,32 @@ public final class ElyAuthCode {
     HttpURLConnection setupExchangeConnection() throws IOException {
         log.debug("Setting up exchange connection...");
 
-        String request = TokenReplacingReader.resolveVars(TOKEN_EXCHANGE_REQUEST, new MapTokenResolver(new HashMap<String, String>() {
-            {
-                put("client_id", ElyAuth.CLIENT_ID);
-                put("client_secret", ElyAuth.CLIENT_SECRET);
-                put("code", code);
-                put("state", String.valueOf(state));
-                put("redirect_uri", redirect_uri);
-            }
-        }));
-        log.debug("Request: {}", request);
+        String request = buildTokenExchangeRequest(code, codeVerifier, redirect_uri);
 
         HttpURLConnection connection = setupConnection("POST", TOKEN_EXCHANGE);
 
         connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
         log.debug("Writing request...");
         IOUtils.write(request, connection.getOutputStream(), StandardCharsets.UTF_8);
         log.debug("Done, reading response");
 
         return connection;
+    }
+
+    static String buildTokenExchangeRequest(String code, String codeVerifier, String redirectUri) {
+        try {
+            return "grant_type=authorization_code&client_id=" + encodeFormField(ElyAuth.CLIENT_ID) +
+                    "&code=" + encodeFormField(code) +
+                    "&code_verifier=" + encodeFormField(codeVerifier) +
+                    "&redirect_uri=" + encodeFormField(redirectUri);
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new Error("UTF-8 is unsupported", e);
+        }
+    }
+
+    private static String encodeFormField(String value) throws java.io.UnsupportedEncodingException {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8.name());
     }
 
     HttpURLConnection setupInfoConnection(CodeExchangePayload codePayload) throws IOException {

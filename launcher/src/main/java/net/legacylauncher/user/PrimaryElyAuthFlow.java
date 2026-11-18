@@ -29,35 +29,47 @@ public class PrimaryElyAuthFlow extends ElyAuthFlow<PrimaryElyAuthFlowListener> 
     private static final String SERVER_ENTRY_POINT = "/";
     static final String SERVER_FULL_URL = SERVER_ADDRESS + SERVER_ENTRY_POINT, QUERY_CODE_KEY = "code", QUERY_STATE_KEY = "state";
     private static final int PORT_CREATING_TRIES = 5, SERVER_BACKLOG = 1, SERVER_STOP_DELAY = 5;
+    private static final long WATCHDOG_TIMEOUT = 5 * 60 * 1000L;
 
     static final String TOKEN_EXCHANGE_SUCCESS = ElyAuth.ACCOUNT_BASE + "/oauth2/code/success?appName=Legacy%20Launcher";
 
-    HttpServerAdapter server;
+    private volatile HttpServerAdapter server;
+    private volatile URIWatchdog watchdog;
 
     @Override
     protected ElyAuthCode fetchCode() throws ElyAuthStrategyException, InterruptedException {
-        int state = generateState();
-        URIWatchdog watchdog = createWatchdog(state);
-        server = createServer(watchdog);
+        String state = generateState();
+        watchdog = createWatchdog(state);
         try {
+            server = createServer(watchdog);
             server.start();
             openBrowser(server.getPort(), state);
             return watchdog.waitForCode();
         } finally {
-            server.stop();
+            if (server != null) {
+                server.stop();
+            }
+            if (watchdog != null) {
+                watchdog.interrupt();
+            }
         }
     }
 
     @Override
     protected void onCancelled() {
-        server.stop();
+        if (server != null) {
+            server.stop();
+        }
+        if (watchdog != null) {
+            watchdog.interrupt();
+        }
     }
 
     private String getRedirectUri(int port) {
         return String.format(java.util.Locale.ROOT, SERVER_FULL_URL, port);
     }
 
-    URIWatchdog createWatchdog(int state) {
+    URIWatchdog createWatchdog(String state) {
         return new URIWatchdog(state);
     }
 
@@ -98,36 +110,42 @@ public class PrimaryElyAuthFlow extends ElyAuthFlow<PrimaryElyAuthFlowListener> 
         throw new ElyAuthStrategyException("Max port occupy tries exceed", ex);
     }
 
-    void openBrowser(int port, int state) throws InterruptedException {
+    void openBrowser(int port, String state) throws InterruptedException {
         openBrowser(getRedirectUri(port), state);
     }
 
     class HttpServerAdapter {
         private final URIWatchdog watchdog;
         private final HttpServer server;
-        private final int port, state;
+        private final int port;
+        private final String state;
+        private boolean stopped;
 
-        private HttpServerAdapter(URIWatchdog watchdog, int port, int state) throws IOException {
+        private HttpServerAdapter(URIWatchdog watchdog, int port, String state) throws IOException {
             log.debug("Creating HttpServerAdapter at port {}", port);
 
             this.watchdog = Objects.requireNonNull(watchdog, "watchdog");
             this.port = port;
             this.state = state;
 
-            server = HttpServer.create(new InetSocketAddress(port), SERVER_BACKLOG);
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), SERVER_BACKLOG);
             server.createContext(SERVER_ENTRY_POINT, httpExchange -> {
                 try {
-                    log.debug("handling uri: {}", httpExchange.getRequestURI());
                     int responseStatus;
                     String response;
 
                     if (HttpServerAdapter.this.watchdog.passURI(httpExchange.getRequestURI(), getRedirectUri(HttpServerAdapter.this.port), HttpServerAdapter.this.state)) {
-                        responseStatus = HttpURLConnection.HTTP_MOVED_TEMP;
-                        response = TokenReplacingReader.resolveVars(SERVER_RESPONSE, new MapTokenResolver(new HashMap<String, String>() {
-                            {
-                                put("text", Localizable.get("account.manager.multipane.process-account-ely.flow.complete.response"));
-                            }
-                        }));
+                        if (HttpServerAdapter.this.watchdog.hasOAuthError(httpExchange.getRequestURI())) {
+                            responseStatus = HttpURLConnection.HTTP_BAD_REQUEST;
+                            response = "Authorization failed. Return to Legacy Launcher.";
+                        } else {
+                            responseStatus = HttpURLConnection.HTTP_MOVED_TEMP;
+                            response = TokenReplacingReader.resolveVars(SERVER_RESPONSE, new MapTokenResolver(new HashMap<String, String>() {
+                                {
+                                    put("text", Localizable.get("account.manager.multipane.process-account-ely.flow.complete.response"));
+                                }
+                            }));
+                        }
                     } else {
                         responseStatus = HttpURLConnection.HTTP_BAD_REQUEST;
                         response = "\r\n";
@@ -156,7 +174,7 @@ public class PrimaryElyAuthFlow extends ElyAuthFlow<PrimaryElyAuthFlowListener> 
             return port;
         }
 
-        int getState() {
+        String getState() {
             return state;
         }
 
@@ -165,7 +183,11 @@ public class PrimaryElyAuthFlow extends ElyAuthFlow<PrimaryElyAuthFlowListener> 
             server.start();
         }
 
-        void stop() {
+        synchronized void stop() {
+            if (stopped) {
+                return;
+            }
+            stopped = true;
             log.debug("Http server stopped at port {}", port);
             server.stop(SERVER_STOP_DELAY);
         }
@@ -173,12 +195,13 @@ public class PrimaryElyAuthFlow extends ElyAuthFlow<PrimaryElyAuthFlowListener> 
 
     class URIWatchdog extends ExtendedThread {
         private final Object wait = new Object();
-        private final int state;
+        private final String state;
 
         private volatile URI uri;
         private ElyAuthCode code;
+        private volatile ElyAuthStrategyException failure;
 
-        private URIWatchdog(int state) {
+        private URIWatchdog(String state) {
             this.state = state;
 
             log.debug("Starting watchdog...");
@@ -187,26 +210,20 @@ public class PrimaryElyAuthFlow extends ElyAuthFlow<PrimaryElyAuthFlowListener> 
             log.debug("Started");
         }
 
-        int getCheckState() {
+        String getCheckState() {
             return state;
         }
 
-        ElyAuthCode parseURI(URI uri, String redirect_uri, int state) {
-            String query = uri.toString().substring(SERVER_ENTRY_POINT.length() + 1 /* including "?" */);
-            Map<String, String> queryMap = splitQuery(query);
+        ElyAuthCode parseURI(URI uri, String redirect_uri, String state) throws ElyAuthStrategyException {
+            Map<String, String> queryMap = splitQuery(uri.getRawQuery());
+            validateAuthorizationResponse(queryMap, state);
 
-            if (Integer.parseInt(queryMap.get("state")) != state) {
-                throw new IllegalArgumentException("state");
-            }
-
-            return new ElyAuthCode(queryMap.get(QUERY_CODE_KEY), redirect_uri, state);
+            return new ElyAuthCode(queryMap.get(QUERY_CODE_KEY), redirect_uri, getCodeVerifier());
         }
 
-        boolean passURI(URI uri, String redirect_uri, int state) {
-            log.debug("uri passed externally: {}", uri);
-
+        boolean passURI(URI uri, String redirect_uri, String state) {
             try {
-                parseURI(uri, redirect_uri, state);
+                validateState(splitQuery(uri.getRawQuery()), state);
             } catch (Exception e) {
                 log.debug("invalid uri passed:", e);
                 return false;
@@ -220,9 +237,24 @@ public class PrimaryElyAuthFlow extends ElyAuthFlow<PrimaryElyAuthFlowListener> 
             return true;
         }
 
-        ElyAuthCode waitForCode() throws InterruptedException {
+        boolean hasOAuthError(URI uri) {
+            return StringUtils.isNotBlank(splitQuery(uri.getRawQuery()).get("error"));
+        }
+
+        ElyAuthCode waitForCode() throws InterruptedException, ElyAuthStrategyException {
+            return waitForCode(WATCHDOG_TIMEOUT);
+        }
+
+        ElyAuthCode waitForCode(long timeout) throws InterruptedException, ElyAuthStrategyException {
             if (isAlive()) {
-                join();
+                join(timeout);
+            }
+            if (isAlive()) {
+                interrupt();
+                throw new ElyAuthStrategyException("Timed out waiting for Ely.by authorization callback", null);
+            }
+            if (failure != null) {
+                throw failure;
             }
             return code;
         }
@@ -237,10 +269,12 @@ public class PrimaryElyAuthFlow extends ElyAuthFlow<PrimaryElyAuthFlowListener> 
                     log.trace("still same: {} vs {}", currentURI, this.uri);
                     synchronized (wait) {
                         log.trace("waiting");
-                        try {
-                            wait.wait();
-                        } catch (InterruptedException interrupted) {
-                            return;
+                        while (currentURI == this.uri) {
+                            try {
+                                wait.wait();
+                            } catch (InterruptedException interrupted) {
+                                return;
+                            }
                         }
                     }
                 }
@@ -250,9 +284,13 @@ public class PrimaryElyAuthFlow extends ElyAuthFlow<PrimaryElyAuthFlowListener> 
 
                 try {
                     code = parseURI(currentURI, getRedirectUri(server.port), state);
-                    log.debug("got the code {}", code);
+                    log.debug("authorization callback received");
                     return;
                 } catch (Exception e) {
+                    if (e instanceof ElyAuthStrategyException) {
+                        failure = (ElyAuthStrategyException) e;
+                        return;
+                    }
                     for (PrimaryElyAuthFlowListener listener : getListenerList()) {
                         Boolean result;
                         try {
@@ -269,6 +307,20 @@ public class PrimaryElyAuthFlow extends ElyAuthFlow<PrimaryElyAuthFlowListener> 
                     log.debug("one more loop", e);
                 }
             }
+        }
+    }
+
+
+    static void validateState(Map<String, String> queryMap, String expectedState) {
+        if (!Objects.equals(queryMap.get(QUERY_STATE_KEY), expectedState)) {
+            throw new IllegalArgumentException("state");
+        }
+    }
+
+    static void validateAuthorizationResponse(Map<String, String> queryMap, String expectedState) throws ElyAuthStrategyException {
+        validateState(queryMap, expectedState);
+        if (StringUtils.isNotBlank(queryMap.get("error"))) {
+            throw new ElyAuthStrategyException("Ely.by authorization failed: " + queryMap.get("error"), null);
         }
     }
 

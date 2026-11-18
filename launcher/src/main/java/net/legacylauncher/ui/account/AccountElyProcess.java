@@ -37,8 +37,6 @@ public class AccountElyProcess extends BorderPanel implements AccountMultipaneCo
     private final LocalizableButton button;
     private final JPopupMenu menu;
 
-    private final LocalizableMenuItem fallbackMenuItem;
-
     private Future<ElyAuthCode> authProcess;
     private ElyUser user;
 
@@ -66,7 +64,6 @@ public class AccountElyProcess extends BorderPanel implements AccountMultipaneCo
         setCenter(panel);
 
         menu = new JPopupMenu();
-        menu.add(fallbackMenuItem = LocalizableMenuItem.newItem(LOC_PREFIX + "failed.fallback", e -> activateFallbackFlow()));
         menu.add(LocalizableMenuItem.newItem(LOC_PREFIX + "failed.classic", e -> {
             cancelCurrentFlow();
             scene.multipane.clearBreadcrumbs();
@@ -137,7 +134,6 @@ public class AccountElyProcess extends BorderPanel implements AccountMultipaneCo
     private void activatePrimaryFlow() {
         cancelCurrentFlow();
         setState(FlowState.INIT);
-        fallbackMenuItem.setEnabled(true); // restore fallback menu item state
 
         PrimaryElyAuthFlow primaryFlow = AccountManager.getElyAuth().getPrimaryFlow();
         primaryFlow.registerListener(new PrimaryElyAuthFlowListener() {
@@ -186,64 +182,15 @@ public class AccountElyProcess extends BorderPanel implements AccountMultipaneCo
 
             @Override
             public void strategyComplete(ElyAuthFlow<?> strategy, ElyAuthCode code) {
-                fetchCode("primary", code);
+                fetchCode(code);
                 Stats.accountCreation("ely", "primary", "", true);
             }
         });
         authProcess = AsyncThread.future(primaryFlow);
     }
 
-    private void activateFallbackFlow() {
-        cancelCurrentFlow();
-        setState(FlowState.INIT);
-        fallbackMenuItem.setEnabled(false); // block fallback strategy reinit
 
-        FallbackElyAuthFlow fallbackFlow = AccountManager.getElyAuth().getFallbackFlow();
-        fallbackFlow.registerListener(new FallbackElyAuthFlowListener() {
-            @Override
-            public ElyFlowWaitTask<String> fallbackStrategyRequestedInput(FallbackElyAuthFlow strategy) {
-                setState(FlowState.INPUT_WAITING);
-                return () -> Alert.showLocInputQuestion("account.manager.multipane.process-account-ely.flow.input_waiting.alert");
-            }
-
-            @Override
-            public void strategyStarted(ElyAuthFlow<?> strategy) {
-                setState(FlowState.INIT);
-            }
-
-            @Override
-            public void strategyErrored(ElyAuthFlow<?> strategy, Exception e) {
-                Stats.accountCreation("ely", "fallback", "", false);
-                setState(FlowState.ERROR);
-            }
-
-            @Override
-            public void strategyUrlOpened(ElyAuthFlow<?> strategy, URL url) {
-                setState(FlowState.WAITING);
-            }
-
-            @Override
-            public void strategyUrlOpeningFailed(ElyAuthFlow<?> strategy, URL url) {
-                Stats.accountCreation("ely", "fallback", "url_opening", false);
-                setState(FlowState.ERROR);
-            }
-
-            @Override
-            public void strategyCancelled(ElyAuthFlow<?> strategy) {
-                Stats.accountCreation("ely", "fallback", "cancelled", false);
-                setState(FlowState.CANCELLED);
-            }
-
-            @Override
-            public void strategyComplete(ElyAuthFlow<?> strategy, ElyAuthCode code) {
-                Stats.accountCreation("ely", "fallback", "", true);
-                fetchCode("fallback", code);
-            }
-        });
-        authProcess = AsyncThread.future(fallbackFlow);
-    }
-
-    private void fetchCode(String strategy, ElyAuthCode code) {
+    private void fetchCode(ElyAuthCode code) {
         setState(FlowState.EXCHANGE);
 
         LegacyLauncher.getInstance().getFrame().requestFocus();

@@ -1,9 +1,8 @@
 ru_RU: >
-  – Исправлено несколько незначительных ошибок<br/>
-  – Улучшены некоторые переводы<br/>
-  – Добавлен перевод лаунчера на белорусский язык
+  – Исправление уязвимости Java4Shell (CVE-2026-114938)<br/>
+  – Обновление процесса входа в аккаунты Ely.by – если у вас есть аккаунт Ely.by, то вам может понадобиться войти заново<br/>
 
 en_US: >
-  – Small bugfixes<br/>
-  – Some localizations improvements<br/>
-  – Added Belarusian localization to the launcher
+  – Java4Shell (CVE-2026-114938) mitigation<br/>
+  – Ely.by authentication flow update – if you have an Ely.by account, you may need to log in again<br/>
+

@@ -1,6 +1,7 @@
 package net.legacylauncher.util.ua;
 
 import net.legacylauncher.LegacyLauncher;
+import net.legacylauncher.util.Lazy;
 import net.legacylauncher.util.OS;
 import oshi.SystemInfo;
 import oshi.software.os.OperatingSystem;
@@ -10,14 +11,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class LauncherUserAgent {
-    public static final String USER_AGENT = UserAgent.of(
+    public static final Lazy<String> USER_AGENT = Lazy.of(() -> UserAgent.of(
             "LL",
             LegacyLauncher.getVersion().toString(),
             constructPlatform()
-    );
+    ));
 
     public static void set(URLConnection c) {
-        c.setRequestProperty("User-Agent", USER_AGENT);
+        c.setRequestProperty("User-Agent", USER_AGENT.get());
     }
 
     private static List<String> constructPlatform() {

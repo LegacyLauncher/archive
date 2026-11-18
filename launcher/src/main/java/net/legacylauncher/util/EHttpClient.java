@@ -71,7 +71,7 @@ public final class EHttpClient {
                 .build()
         );
         return HttpClients.custom()
-                .setUserAgent(LauncherUserAgent.USER_AGENT)
+                .setUserAgent(LauncherUserAgent.USER_AGENT.get())
                 .setRetryStrategy(new HttpRequestRetryStrategy())
                 .setConnectionManager(poolingConnectionManager);
     }

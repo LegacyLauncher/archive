@@ -1,8 +1,11 @@
-Uhhh
+Copyright 2026 Legacy Launcher developers
 
-This is more of a "All rights reserved", than anything else.
+License of this project's source code should be considered "All rights reserved"
+and/or "Source available", whatever is applicable in your jurisdiction.
 
-We don't recommend using this source code to build your own Minecraft
-launcher due to a good amount of low quality legacy code, but it still
-can be used as a reference to build, for example Microsoft authentication
-or CurseForge integration.
+We honestly don't recommend using this source code directly to build your own Minecraft
+launcher due to a good amount of low quality legacy code (it's called Legacy for a reason),
+but it's a good reference point to understand how to run Minecraft on different platforms
+and what can break along the way.
+
+Use our code, analyze it, but for God's sake don't create another sloppy clone :)

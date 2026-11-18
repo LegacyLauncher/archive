@@ -7,8 +7,7 @@ import java.util.Objects;
 
 @Slf4j
 public final class ElyAuth implements Auth<ElyUser> {
-    static final String CLIENT_ID = "tlauncher";
-    static final String CLIENT_SECRET = "SbOVmJHBCjMV1NsewphGgA2SbyrVjN7IBcOte6b1HR7JGup2";
+    static final String CLIENT_ID = "legacylauncher";
 
     static final String ACCOUNT_BASE = "https://account.ely.by";
     static final String API_BASE = ACCOUNT_BASE + "/api";
@@ -16,10 +15,6 @@ public final class ElyAuth implements Auth<ElyUser> {
 
     public PrimaryElyAuthFlow getPrimaryFlow() {
         return new PrimaryElyAuthFlow();
-    }
-
-    public FallbackElyAuthFlow getFallbackFlow() {
-        return new FallbackElyAuthFlow();
     }
 
     // flow may be null

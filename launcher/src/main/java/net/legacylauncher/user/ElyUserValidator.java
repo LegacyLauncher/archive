@@ -5,8 +5,6 @@ import com.google.gson.GsonBuilder;
 import lombok.extern.slf4j.Slf4j;
 import net.legacylauncher.util.StringUtil;
 import net.legacylauncher.util.U;
-import net.legacylauncher.util.git.MapTokenResolver;
-import net.legacylauncher.util.git.TokenReplacingReader;
 import net.legacylauncher.util.ua.LauncherUserAgent;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.builder.ToStringBuilder;
@@ -16,15 +14,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.Objects;
 
 @Slf4j
 class ElyUserValidator {
     static final String ACCOUNT_INFO = ElyAuth.API_BASE + "/account/v1/info";
-    static final String TOKEN_REFRESH_REQUEST = "grant_type=refresh_token&client_id=" + ElyAuth.CLIENT_ID + "&" +
-            "client_secret=" + ElyAuth.CLIENT_SECRET + "&refresh_token=${refresh_token}";
 
     private String accessToken;
     private String refreshToken;
@@ -99,14 +95,12 @@ class ElyUserValidator {
     private TokenRefreshResponse refreshAccessToken() throws IOException, InvalidCredentialsException {
         log.debug("refreshing access token");
 
-        String request = TokenReplacingReader.resolveVars(TOKEN_REFRESH_REQUEST, new MapTokenResolver(new HashMap<String, String>() {
-            {
-                put("refresh_token", refreshToken);
-            }
-        }));
+        String request = buildTokenRefreshRequest(refreshToken);
 
         HttpURLConnection connection = setupConnection(ElyAuth.TOKEN_EXCHANGE);
+        connection.setRequestMethod("POST");
         connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
         IOUtils.write(request, connection.getOutputStream(), StandardCharsets.UTF_8);
 
         Response<TokenRefreshResponse> tokenRefreshResponse = parse(connection, TokenRefreshResponse.class);
@@ -124,6 +118,15 @@ class ElyUserValidator {
         }
 
         return response;
+    }
+
+    static String buildTokenRefreshRequest(String refreshToken) {
+        try {
+            return "grant_type=refresh_token&client_id=" + URLEncoder.encode(ElyAuth.CLIENT_ID, StandardCharsets.UTF_8.name()) +
+                    "&refresh_token=" + URLEncoder.encode(refreshToken, StandardCharsets.UTF_8.name());
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new Error("UTF-8 is unsupported", e);
+        }
     }
 
     private void updateUser(ElyUser user) {
@@ -167,11 +170,10 @@ class ElyUserValidator {
 
     private <T> T parse(InputStream input, Class<T> clazz) throws IOException {
         String response = IOUtils.toString(input, StandardCharsets.UTF_8);
-        log.debug("response: {}", response);
         try {
             return gson.fromJson(response, clazz);
         } catch (RuntimeException rE) {
-            throw new IOException("could not parse response: \"" + response + "\"", rE);
+            throw new IOException("could not parse response", rE);
         }
     }
 

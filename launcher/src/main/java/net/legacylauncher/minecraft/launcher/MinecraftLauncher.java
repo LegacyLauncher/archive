@@ -1248,6 +1248,8 @@ public class MinecraftLauncher implements JavaProcessListener {
         fixArguments(jvmArgs, ArgumentType.JVM);
         fixArguments(programArgs, ArgumentType.GAME);
 
+        Java4ShellMitigation.apply(jvmArgs, javaVersion);
+
         if (!isLauncher && server != null && !supportsQuickPlay) {
             log.info("This version doesn't support quick play");
             log.info("Using old --server argument to join {}", server);
