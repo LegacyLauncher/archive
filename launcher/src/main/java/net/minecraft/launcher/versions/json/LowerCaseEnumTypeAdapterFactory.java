@@ -1,6 +1,5 @@
 package net.minecraft.launcher.versions.json;
 
-import com.google.common.collect.HashBiMap;
 import com.google.gson.Gson;
 import com.google.gson.TypeAdapter;
 import com.google.gson.TypeAdapterFactory;
@@ -13,7 +12,9 @@ import lombok.SneakyThrows;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 public class LowerCaseEnumTypeAdapterFactory implements TypeAdapterFactory {
     @Override
@@ -22,17 +23,25 @@ public class LowerCaseEnumTypeAdapterFactory implements TypeAdapterFactory {
         if (!rawType.isEnum())
             return null;
 
-        final HashBiMap<String, Object> enumKeyMapping = HashBiMap.create();
+        final Map<String, Object> keyToEnumMapping = new HashMap<>();
+        final Map<Object, String> enumToKeyMapping = new HashMap<>();
 
         for (Object constant : rawType.getEnumConstants()) {
-            String serializedName = serializedNameOf(constant, rawType);
+            SerializedName serializedName = serializedNameOf(constant, rawType);
             String key;
             if (serializedName != null) {
-                key = serializedName;
+                key = serializedName.value();
+
+                for (String alternate : serializedName.alternate()) {
+                    keyToEnumMapping.put(alternate, constant);
+                }
+
             } else {
                 key = nameOf(constant).toLowerCase(Locale.ROOT);
             }
-            enumKeyMapping.put(key, constant);
+
+            keyToEnumMapping.put(key, constant);
+            enumToKeyMapping.put(constant, key);
         }
 
         return new TypeAdapter<T>() {
@@ -41,7 +50,7 @@ public class LowerCaseEnumTypeAdapterFactory implements TypeAdapterFactory {
                 if (value == null)
                     out.nullValue();
                 else
-                    out.value(enumKeyMapping.inverse().get(value));
+                    out.value(enumToKeyMapping.get(value));
             }
 
             @Override
@@ -51,7 +60,7 @@ public class LowerCaseEnumTypeAdapterFactory implements TypeAdapterFactory {
                     reader.nextNull();
                     return null;
                 }
-                return (T) enumKeyMapping.get(reader.nextString());
+                return (T) keyToEnumMapping.get(reader.nextString());
             }
         };
     }
@@ -61,12 +70,8 @@ public class LowerCaseEnumTypeAdapterFactory implements TypeAdapterFactory {
     }
 
     @SneakyThrows
-    private static String serializedNameOf(Object constant, Class<?> rawType) {
+    private static SerializedName serializedNameOf(Object constant, Class<?> rawType) {
         Field field = rawType.getField(nameOf(constant));
-        SerializedName annotation = field.getAnnotation(SerializedName.class);
-        if (annotation != null) {
-            return annotation.value();
-        }
-        return null;
+        return field.getAnnotation(SerializedName.class);
     }
 }

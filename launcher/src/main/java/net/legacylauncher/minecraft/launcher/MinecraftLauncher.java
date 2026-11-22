@@ -1870,11 +1870,6 @@ public class MinecraftLauncher implements JavaProcessListener {
         if (javaVersion == null)
             getJreMajorVersion();
 
-        if (javaManager == null) {
-            log.warn("Minecraft JRE version is null, skipping replacing trust store");
-            return;
-        }
-
         if (OS.JAVA_VERSION.compareTo(javaVersion) <= 0) {
             log.info("Minecraft JRE ({}) is same or newer than Launcher JRE ({})", javaVersion.getVersion(), OS.JAVA_VERSION.getVersion());
             return;
@@ -2345,6 +2340,7 @@ public class MinecraftLauncher implements JavaProcessListener {
                     if (jreType instanceof JavaManagerConfig.Recommended) {
                         if (recommendedJavaVersion != null) {
                             log.warn("Falling back to JavaVersion: {}", recommendedJavaVersion.getMajorVersion());
+                            javaVersion = JavaVersion.create(1, recommendedJavaVersion.getMajorVersion(), 0, 0);
                             return recommendedJavaVersion.getMajorVersion();
                         } else {
                             // jreType should always be "current" if this is the case

@@ -4,7 +4,9 @@ import lombok.extern.slf4j.Slf4j;
 import net.legacylauncher.minecraft.launcher.ProcessHook;
 import net.legacylauncher.util.OS;
 
-import java.io.*;
+import java.io.File;
+import java.io.IOException;
+import java.io.Writer;
 import java.nio.charset.Charset;
 import java.nio.charset.UnsupportedCharsetException;
 import java.nio.file.Files;
@@ -59,7 +61,9 @@ public class JavaProcessLauncher {
                             writer.append("\n");
                         }
                     }
-                    fullCommand = wrapCommand(Stream.of(getJavaPath(), String.format("@%s", argsFile.toAbsolutePath())));
+                    fullCommand = wrapCommand(Stream.of(getJavaPath(),
+                            "-Dll.emu= net.minecraft.client.main.Main ", // trigger arg detection for things like discord/nvidia/etc
+                            String.format("@%s", argsFile.toAbsolutePath())));
                     addHook(new DeleteFileHook(argsFile));
                 } catch (Exception ignored) {
                     // fallback to plain args command

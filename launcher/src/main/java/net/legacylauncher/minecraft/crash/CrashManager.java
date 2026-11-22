@@ -999,6 +999,9 @@ public final class CrashManager {
                         if (beforeSize == subNode.getChildren().size()) {
                             subNode.addChild(new DefaultNode("[unknown mod format]"));
                         }
+                    } catch (Exception e) {
+                        subNode.addChild(new DefaultNode("[!!!] ModInfoScanner crashed: " + e));
+                        continue;
                     } finally {
                         IOUtils.closeQuietly(zipFile);
                     }
@@ -1154,21 +1157,33 @@ public final class CrashManager {
             JsonElement quiltModDepObj = quiltLoaderObj.get("depends");
             if (quiltModDepObj != null && quiltModDepObj.isJsonArray() && !quiltModDepObj.getAsJsonArray().isEmpty()) {
                 DefaultNode depNode = new DefaultNode("[dependencies]");
-                quiltModDepObj.getAsJsonArray().asList().stream().map(JsonElement::getAsJsonObject).map(e -> {
-                    JsonPrimitive id = e.has("id") ? e.getAsJsonPrimitive("id") : null;
-                    JsonPrimitive versions = e.has("versions") ? e.getAsJsonPrimitive("versions") : null;
-                    JsonPrimitive unless = e.has("unless") ? e.getAsJsonPrimitive("unless") : null;
-                    if (id == null) return new DefaultNode("invalid dependency without id");
-                    DefaultNode dependencyNode;
-                    if (versions != null) {
-                        dependencyNode = new DefaultNode(id.getAsString() + " = " + versions);
+                quiltModDepObj.getAsJsonArray().asList().stream().map(e -> {
+                    if (e.isJsonObject()) {
+                        JsonObject o = (JsonObject) e;
+                        JsonPrimitive id = o.has("id") ? o.getAsJsonPrimitive("id") : null;
+                        JsonElement versions = o.has("versions") ? o.get("versions") : null;
+                        JsonElement unless = o.has("unless") ? o.get("unless") : null;
+                        if (id == null) return new DefaultNode("invalid dependency without id");
+                        DefaultNode dependencyNode;
+                        if (versions != null) {
+                            dependencyNode = new DefaultNode(id.getAsString() + " = " + versions);
+                        } else {
+                            dependencyNode = new DefaultNode(id.getAsString());
+                        }
+                        if (unless != null) {
+                            dependencyNode.setAnnotation("unless " + unless);
+                        }
+                        return dependencyNode;
+                    } else if (e.isJsonPrimitive()) {
+                        JsonPrimitive o = ((JsonPrimitive) e);
+                        if (o.isString()) {
+                            return new DefaultNode(o.getAsString());
+                        } else {
+                            return new DefaultNode("invalid dependency " + o);
+                        }
                     } else {
-                        dependencyNode = new DefaultNode(id.getAsString());
+                        return new DefaultNode("invalid dependency " + e);
                     }
-                    if (unless != null) {
-                        dependencyNode.setAnnotation("unless " + unless.getAsString());
-                    }
-                    return dependencyNode;
                 }).forEachOrdered(depNode::addChild);
                 if (!depNode.getChildren().isEmpty()) {
                     node.addChild(depNode);
