@@ -71,6 +71,18 @@ public interface BoostrapRestarter {
 
     @Slf4j
     abstract class CmdlineProcessRestarter implements BoostrapRestarter {
+        private static final String[] JAVA_ENV_KEYS = new String[]{"_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"};
+
+        protected static void cleanupEnvironment(Map<String, String> environment) {
+            for (String key : JAVA_ENV_KEYS) {
+                String old = environment.remove(key);
+                if (old == null)
+                    continue;
+
+                log.warn("Removed {}, old value: {}", key, old);
+            }
+        }
+
         private static Path getJavaExec() {
             Path binPath = Paths.get(System.getProperty("java.home")).resolve("bin");
             Path executable;
@@ -116,7 +128,9 @@ public interface BoostrapRestarter {
     class ChildProcessRestarter extends CmdlineProcessRestarter {
         @Override
         protected int start(Path workingDir, List<String> cmdline, boolean debug) throws IOException {
-            Process process = new ProcessBuilder().directory(workingDir.toFile()).command(cmdline).start();
+            ProcessBuilder pb = new ProcessBuilder();
+            cleanupEnvironment(pb.environment());
+            Process process = pb.directory(workingDir.toFile()).command(cmdline).start();
             log.info("Child process started");
 
             if (debug) {
@@ -141,14 +155,20 @@ public interface BoostrapRestarter {
             if (GNUCLibrary.LIBC.chdir(workingDir.toString()) != 0) {
                 throw new IOException("Unable to change working directory");
             }
-            GNUCLibrary.LIBC.execv(cmdline.get(0), new StringArray(cmdline.toArray(new String[0])));
+            Map<String, String> env = new HashMap<>(System.getenv());
+            cleanupEnvironment(env);
+            String[] envp = env.entrySet().stream()
+                    .map(e -> e.getKey() + "=" + e.getValue())
+                    .toArray(String[]::new);
+
+            GNUCLibrary.LIBC.execve(cmdline.get(0), new StringArray(cmdline.toArray(new String[0])), new StringArray(envp));
             throw new IOException("Unable to call execv");
         }
 
         private interface GNUCLibrary extends Library {
             int chdir(String dir);
 
-            int execv(String path, StringArray args);
+            int execve(String path, StringArray args, StringArray envp);
 
             GNUCLibrary LIBC = Native.load("c", GNUCLibrary.class);
         }

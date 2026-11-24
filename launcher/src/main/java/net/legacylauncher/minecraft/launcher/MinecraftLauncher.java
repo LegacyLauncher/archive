@@ -115,6 +115,8 @@ public class MinecraftLauncher implements JavaProcessListener {
 
     private final CurrentLaunchFeatureMatcher featureMatcher = createFeatureMatcher();
 
+    private static final String[] JAVA_ENV_KEYS = new String[]{"_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS"};
+
     private ChildProcessLogger processLogger;
 
     public ChildProcessLogger getProcessLogger() {
@@ -2007,10 +2009,12 @@ public class MinecraftLauncher implements JavaProcessListener {
         try {
             ProcessBuilder b = launcher.createProcess();
             Map<String, String> env = b.environment();
-            log.debug("Found global _JAVA_OPTIONS=\"{}\"", System.getenv("_JAVA_OPTIONS"));
-            if (env != null) {
-                Optional<String> old = Optional.ofNullable(env.put("_JAVA_OPTIONS", ""));
-                log.debug("Replaced process _JAVA_OPTIONS=\"{}\" with nothing", old.orElse("null"));
+            for (String key : JAVA_ENV_KEYS) {
+                String old = env.remove(key);
+                if (old == null)
+                    continue;
+
+                log.warn("Removed {}, old value: {}", key, old);
             }
             process = new JavaProcess(b.start(), charset, launcher.getHook());
             process.safeSetExitRunnable(this);
